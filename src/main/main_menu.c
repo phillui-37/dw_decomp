@@ -1554,9 +1554,7 @@ uint8_t SAVE_ICON_FRAMES[3][128] = {
 	},
 };
 
-#if VERSION_IS(US) || defined(DW1_NATIVE)
-/* The native build's save seeding (below) keeps a reserved-title field on every version;
-   the retail disc only has it on US. */
+#if VERSION_IS(US)
 uint8_t SAVE_TITLE_RESERVED[28] = { 0 };
 #endif
 // clang-format on
@@ -5629,6 +5627,31 @@ void dw1_card_file_from_save(const SavegamePayload *payload, int32_t slot, uint8
 	file->blockNumber = 1;
 	memcpy(file->iconClut, SAVE_ICON_CLUT, 0x20);
 	memcpy(file->iconFrames[0], SAVE_ICON_FRAMES[0], 0x80);
+#if VERSION_IS(EU)
+	memcpy(file->iconFrames[1], SAVE_ICON_FRAMES[0], 0x80);
+	memcpy(file->iconFrames[2], SAVE_ICON_FRAMES[0], 0x80);
+	strncpy(file->title, MAIN_D_8013392C, 0x40);
+	_strncpy(file->title + 2, SAVEGAME_ID_LABEL[slot + 1], 4);
+	_strncpy(file->title + 8, (char *)payload->playerName, 0xc);
+	if ((uint32_t)payload->partnerType < NUM_DIGIMON) {
+		_strncpy(file->title + 0x16, DIGIMON_NAME(payload->partnerType), 0x2a);
+	}
+#elif !VERSION_IS(US)
+	memcpy(file->iconFrames[1], SAVE_ICON_FRAMES[1], 0x80);
+	memcpy(file->iconFrames[2], SAVE_ICON_FRAMES[2], 0x80);
+	strncpy(file->title, MAIN_D_8013392C, 0x40);
+	_strncpy(file->title + 8, SAVEGAME_ID_LABEL[slot + 1], 4);
+	_strncpy(file->title + 0xe, (char *)payload->playerName, 0xc);
+	if ((uint32_t)payload->partnerType < NUM_DIGIMON) {
+		_strncpy(file->title + 0x1c, DIGIMON_NAME(payload->partnerType), 0x10);
+	}
+	if (payload->currentScreen < 255) {
+		int32_t id = MAP_ENTRIES[payload->currentScreen].loadingName;
+		if (id >= 0 && id < 70) {
+			_strncpy(file->title + 0x2e, MAP_NAME_PTR[id], 0x12);
+		}
+	}
+#else
 	memcpy(file->iconFrames[1], SAVE_ICON_FRAMES[1], 0x80);
 	memcpy(file->iconFrames[2], SAVE_ICON_FRAMES[2], 0x80);
 	asciiToShiftJIS((uint8_t *)MAIN_D_8013392C, (uint16_t *)file->title);
@@ -5638,6 +5661,7 @@ void dw1_card_file_from_save(const SavegamePayload *payload, int32_t slot, uint8
 		_strncpy(file->title + 0x1c, DIGIMON_NAME(payload->partnerType), 0x11);
 	}
 	memcpy(file->reserved, SAVE_TITLE_RESERVED, 0x1C);
+#endif
 	file->saves[0] = *payload;
 	file->saves[1] = *payload;
 }
