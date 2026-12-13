@@ -1500,6 +1500,68 @@ uint8_t COLORCODE_HIGHBITS = 0x10;
 int32_t GLYPH_DRAWING_AREA_INDEX;
 uint8_t GLYPH_DRAWING_AREAS[NUM_RENDER_SLOTS * RENDER_SLOT_SIZE];
 
+#ifdef DW1_NATIVE
+#include <stddef.h>
+
+static const uint16_t *DW1_CUSTOM_GLYPH_DATA = NULL;
+static int32_t DW1_CUSTOM_NUM_GLYPHS = 0;
+/* Direct O(1) lookup from byte-swapped 16-bit codepoint to glyph index. */
+static uint16_t DW1_CUSTOM_GLYPH_LUT[65536];
+static uint16_t DW1_CUSTOM_CLUT[NUM_FONT_CLUT_ENTRIES];
+static int32_t DW1_HAS_CUSTOM_CLUT = 0;
+
+void dw1_set_custom_font(const uint16_t *table, const uint16_t *glyphs, int32_t num_glyphs,
+			 const uint16_t *clut)
+{
+	int32_t i;
+	uint16_t fallback;
+
+	if (table == NULL || glyphs == NULL || num_glyphs <= 0 || num_glyphs > 65535) {
+		DW1_CUSTOM_GLYPH_DATA = NULL;
+		DW1_CUSTOM_NUM_GLYPHS = 0;
+		DW1_HAS_CUSTOM_CLUT = 0;
+		return;
+	}
+	fallback = (uint16_t)(num_glyphs - 1);
+	for (i = 0; i < 65536; i++) {
+		DW1_CUSTOM_GLYPH_LUT[i] = fallback;
+	}
+	for (i = 0; i < num_glyphs; i++) {
+		DW1_CUSTOM_GLYPH_LUT[table[i]] = (uint16_t)i;
+	}
+	DW1_CUSTOM_GLYPH_DATA = glyphs;
+	DW1_CUSTOM_NUM_GLYPHS = num_glyphs;
+	if (clut != NULL) {
+		for (i = 0; i < NUM_FONT_CLUT_ENTRIES; i++) {
+			DW1_CUSTOM_CLUT[i] = clut[i];
+		}
+		DW1_HAS_CUSTOM_CLUT = 1;
+	} else {
+		DW1_HAS_CUSTOM_CLUT = 0;
+	}
+}
+
+void dw1_reset_custom_font(void)
+{
+	DW1_CUSTOM_GLYPH_DATA = NULL;
+	DW1_CUSTOM_NUM_GLYPHS = 0;
+	DW1_HAS_CUSTOM_CLUT = 0;
+}
+
+int32_t dw1_custom_font_glyph_count(void)
+{
+	return DW1_CUSTOM_NUM_GLYPHS;
+}
+
+const uint16_t *dw1_lookup_glyph_rows(uint16_t code)
+{
+	if (DW1_CUSTOM_GLYPH_DATA != NULL) {
+		return DW1_CUSTOM_GLYPH_DATA + ((size_t)DW1_CUSTOM_GLYPH_LUT[code] * GLYPH_HEIGHT);
+	}
+	return NULL;
+}
+#endif
+
 void initializeFontCLUT(void)
 {
 	RECT rect;
@@ -1507,7 +1569,11 @@ void initializeFontCLUT(void)
 	clearTextArea();
 
 	setRECT(&rect, FONT_CLUT_VRAM_X, FONT_CLUT_VRAM_Y, NUM_FONT_CLUT_ENTRIES, 1);
+#ifdef DW1_NATIVE
+	LoadImage(&rect, (u_long *)(DW1_HAS_CUSTOM_CLUT ? DW1_CUSTOM_CLUT : FONT_CLUT));
+#else
 	LoadImage(&rect, (u_long *)FONT_CLUT);
+#endif
 #if VERSION_IS(EU)
 	DrawSync(0);
 #endif
@@ -1600,6 +1666,21 @@ int32_t drawGlyph(codepoint, x, y)
 	}
 #endif
 
+#ifdef DW1_NATIVE
+	if (DW1_CUSTOM_GLYPH_DATA != NULL) {
+		p = (uint16_t *)dw1_lookup_glyph_rows(code);
+	} else {
+		CHAR_TO_GLYPH_TABLE[NUM_GLYPHS - 1] = code;
+
+		for (n = 0;; ++n) {
+			if (code == CHAR_TO_GLYPH_TABLE[n]) {
+				break;
+			}
+		}
+
+		p = GLYPH_DATA[n].pixelData;
+	}
+#else
 	CHAR_TO_GLYPH_TABLE[NUM_GLYPHS - 1] = code;
 
 	for (n = 0;; ++n) {
@@ -1607,6 +1688,7 @@ int32_t drawGlyph(codepoint, x, y)
 			break;
 		}
 	}
+#endif
 
 #if VERSION_IS(EU)
 	if ((code >= 0x8260 && code < 0x829b) || (code >= 0x824f && code < 0x8259) || (code >= 0x8341 && code < 0x8395) ||
@@ -1618,7 +1700,9 @@ int32_t drawGlyph(codepoint, x, y)
 	}
 #endif
 
+#ifndef DW1_NATIVE
 	p = GLYPH_DATA[n].pixelData;
+#endif
 	GLYPH_DRAWING_AREA_INDEX = (GLYPH_DRAWING_AREA_INDEX + 1) % NUM_RENDER_SLOTS;
 	drawRow = GLYPH_DRAWING_AREAS + GLYPH_DRAWING_AREA_INDEX * RENDER_SLOT_SIZE;
 
@@ -1701,7 +1785,11 @@ int32_t drawGlyph(codepoint, x, y)
 	return width;
 #elif VERSION_IS(US)
 
+#ifdef DW1_NATIVE
+	return DW1_CUSTOM_GLYPH_DATA != NULL ? GLYPH_CELL_WIDTH : *p;
+#else
 	return *p;
+#endif
 #endif
 }
 
